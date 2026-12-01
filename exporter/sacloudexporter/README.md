@@ -161,4 +161,4 @@ A log storage accepts up to 1000 lines/second and 50 requests/second. The export
 
 The limits are enforced per exporter instance. Logs produced faster than the limit accumulate in the sending queue, and are dropped once the queue is full.
 
-On shutdown, queued logs keep being sent under the rate limit for 5 seconds. What is still waiting after that is kept by a persistent queue (`sending_queue.storage`) for the next start, and lost with the in-memory queue.
+On shutdown, the exporter keeps sending the queued logs under the rate limit for up to 45 seconds, to deliver as much of them as possible. What is still waiting after that is kept by a persistent queue (`sending_queue.storage`) for the next start, and lost with the in-memory queue.

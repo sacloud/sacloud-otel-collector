@@ -65,10 +65,10 @@ type logsComponent struct {
 	gracePeriod time.Duration
 }
 
-// Shutdown flushes the queue. Sending what is queued can take long under the
-// rate limit, so requests still waiting for the rate limiter are abandoned
-// once the grace period, or ctx, is over. A persistent queue keeps their
-// logs for the next start; an in-memory queue loses them.
+// Shutdown flushes the queue, sending as much of it as the rate limit allows
+// within the grace period. Requests still waiting for the rate limiter once
+// the grace period, or ctx, is over are abandoned. A persistent queue keeps
+// their logs for the next start; an in-memory queue loses them.
 func (c *logsComponent) Shutdown(ctx context.Context) error {
 	timer := time.AfterFunc(c.gracePeriod, c.stop)
 	defer timer.Stop()

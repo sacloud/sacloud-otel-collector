@@ -40,9 +40,13 @@ const (
 	logLinesPerSecondLimit    = 1000
 	logRequestsPerSecondLimit = 50
 
-	// How long a shutdown lets queued logs be sent under the rate limit.
-	// Past it, requests waiting for the rate limiter are abandoned.
-	logsShutdownGracePeriod = 5 * time.Second
+	// How long a shutdown keeps sending the queued logs under the rate limit,
+	// to deliver as much of an in-memory queue as possible. Past it, requests
+	// waiting for the rate limiter are abandoned, so that a shutdown ends
+	// whatever the state of the server. A request already being sent may take
+	// the default timeout (30s) on top of it, which still fits in the default
+	// stop timeout of systemd (90s).
+	logsShutdownGracePeriod = 45 * time.Second
 
 	// Default timeout for HTTP requests
 	defaultTimeout = 30 * time.Second
