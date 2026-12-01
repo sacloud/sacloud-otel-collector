@@ -84,45 +84,6 @@ func metricsExporterConfig(factory exporter.Factory, cfg *Config) (*prometheusre
 	return prwCfg, nil
 }
 
-// newLogsExporter creates a new logs exporter using otlphttpexporter.
-func newLogsExporter(ctx context.Context, set exporter.Settings, cfg *Config) (exporter.Logs, error) {
-	factory := otlphttpexporter.NewFactory()
-	defaultCfg := factory.CreateDefaultConfig()
-	otlpCfg, ok := defaultCfg.(*otlphttpexporter.Config)
-	if !ok {
-		return nil, fmt.Errorf("failed to cast to otlphttpexporter.Config")
-	}
-
-	// Configure endpoint
-	otlpCfg.ClientConfig.Endpoint = cfg.LogsEndpointURL()
-
-	// Configure timeout
-	otlpCfg.ClientConfig.Timeout = cfg.GetTimeout()
-
-	// Configure authentication header
-	otlpCfg.ClientConfig.Headers.Set("Authorization", configopaque.String("Bearer "+string(cfg.Logs.Token)))
-
-	// Enable compression
-	otlpCfg.ClientConfig.Compression = configcompression.TypeGzip
-
-	// Apply retry configuration
-	otlpCfg.RetryConfig = cfg.GetRetryConfig()
-
-	// Apply sending queue configuration
-	otlpCfg.QueueConfig = configoptional.Some(cfg.sendingQueueConfig())
-
-	// Create new settings with the correct component type.
-	// The rewritten ID is part of the persistent queue's storage key;
-	// changing it would orphan data already queued in a storage extension.
-	otlpSet := exporter.Settings{
-		ID:                component.NewIDWithName(factory.Type(), set.ID.Name()),
-		TelemetrySettings: set.TelemetrySettings,
-		BuildInfo:         set.BuildInfo,
-	}
-
-	return factory.CreateLogs(ctx, otlpSet, otlpCfg)
-}
-
 // newTracesExporter creates a new traces exporter using otlphttpexporter.
 func newTracesExporter(ctx context.Context, set exporter.Settings, cfg *Config) (exporter.Traces, error) {
 	factory := otlphttpexporter.NewFactory()

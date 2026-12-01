@@ -49,7 +49,7 @@ func TestNewMetricsExporter_StorageLog(t *testing.T) {
 			name: "storage with logs endpoint informs",
 			cfg: Config{
 				Metrics:      MetricsEndpointConfig{Endpoint: "123456789012", Token: "token"},
-				Logs:         EndpointConfig{Endpoint: "123456789012", Token: "token"},
+				Logs:         LogsEndpointConfig{Endpoint: "123456789012", Token: "token"},
 				SendingQueue: SendingQueueConfig{Storage: &storageID},
 			},
 			wantLog:   true,
