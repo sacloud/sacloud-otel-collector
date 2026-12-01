@@ -167,7 +167,7 @@ Whatever stops the collector has to wait that long, or the collector is killed w
 
 | Environment | Default stop timeout | Setting to raise |
 |-------------|----------------------|------------------|
-| systemd | 90 seconds | (none needed) `TimeoutStopSec` |
+| systemd | 90 seconds | None needed (`TimeoutStopSec` if it was lowered) |
 | Docker | 10 seconds | `docker stop --time 90`, or `docker run --stop-timeout 90` |
 | Docker Compose | 10 seconds | `stop_grace_period: 90s` |
 | Kubernetes | 30 seconds | `terminationGracePeriodSeconds: 90` |
