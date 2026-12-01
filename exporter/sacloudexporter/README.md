@@ -162,3 +162,12 @@ A log storage accepts up to 1000 lines/second and 50 requests/second. The export
 The limits are enforced per exporter instance. Logs produced faster than the limit accumulate in the sending queue, and are dropped once the queue is full.
 
 On shutdown, the exporter keeps sending the queued logs under the rate limit for up to 45 seconds, to deliver as much of them as possible. What is still waiting after that is kept by a persistent queue (`sending_queue.storage`) for the next start, and lost with the in-memory queue.
+
+Whatever stops the collector has to wait that long, or the collector is killed with logs left in the queue. Allow 90 seconds, which also covers a request being sent when the 45 seconds are over:
+
+| Environment | Default stop timeout | Setting to raise |
+|-------------|----------------------|------------------|
+| systemd | 90 seconds | (none needed) `TimeoutStopSec` |
+| Docker | 10 seconds | `docker stop --time 90`, or `docker run --stop-timeout 90` |
+| Docker Compose | 10 seconds | `stop_grace_period: 90s` |
+| Kubernetes | 30 seconds | `terminationGracePeriodSeconds: 90` |
