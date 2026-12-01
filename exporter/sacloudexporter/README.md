@@ -147,7 +147,7 @@ exporters:
 - Uses OTLP/HTTP protocol with gzip compression
 - Default queue size: 10 MiB buffer
 - Default batch size: 4 MiB per request
-- Default batch flush timeout: 10 seconds
+- Default batch flush timeout: 1 second. Data is held for up to this time to be merged into a single request, unless the batch size is reached first
 
 These defaults are configured to operate safely within SAKURA Cloud Monitoring Suite limits (5 MB per request, 50 requests/second).
 

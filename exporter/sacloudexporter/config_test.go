@@ -525,6 +525,9 @@ func TestConfig_SendingQueueConfig(t *testing.T) {
 			if batch.MaxSize != defaultBatchMaxSize {
 				t.Errorf("sendingQueueConfig().Batch.MaxSize = %v, want %v", batch.MaxSize, defaultBatchMaxSize)
 			}
+			if batch.MinSize != defaultBatchMaxSize {
+				t.Errorf("sendingQueueConfig().Batch.MinSize = %v, want %v", batch.MinSize, defaultBatchMaxSize)
+			}
 			if batch.FlushTimeout != defaultBatchFlushTimeout {
 				t.Errorf("sendingQueueConfig().Batch.FlushTimeout = %v, want %v", batch.FlushTimeout, defaultBatchFlushTimeout)
 			}

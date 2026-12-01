@@ -202,6 +202,24 @@ func TestPushLogs_RateLimiterCanceled(t *testing.T) {
 	assertSequence(t, logBodies(t, logsErr.Data()), 10, 15)
 }
 
+// countLogRecords returns the number of log records in a gzipped OTLP/HTTP
+// protobuf request.
+func countLogRecords(r *http.Request) (int, error) {
+	gz, err := gzip.NewReader(r.Body)
+	if err != nil {
+		return 0, err
+	}
+	body, err := io.ReadAll(gz)
+	if err != nil {
+		return 0, err
+	}
+	req := plogotlp.NewExportRequest()
+	if err := req.UnmarshalProto(body); err != nil {
+		return 0, err
+	}
+	return req.Logs().LogRecordCount(), nil
+}
+
 type receivedRequest struct {
 	at      time.Time
 	records int
@@ -220,18 +238,8 @@ func TestLogsExporter_SendsWithinRateLimit(t *testing.T) {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
-		gz, err := gzip.NewReader(r.Body)
+		records, err := countLogRecords(r)
 		if err != nil {
-			w.WriteHeader(http.StatusBadRequest)
-			return
-		}
-		body, err := io.ReadAll(gz)
-		if err != nil {
-			w.WriteHeader(http.StatusBadRequest)
-			return
-		}
-		req := plogotlp.NewExportRequest()
-		if err := req.UnmarshalProto(body); err != nil {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
@@ -245,7 +253,7 @@ func TestLogsExporter_SendsWithinRateLimit(t *testing.T) {
 			w.WriteHeader(http.StatusTooManyRequests)
 			return
 		}
-		received = append(received, receivedRequest{at: time.Now(), records: req.Logs().LogRecordCount()})
+		received = append(received, receivedRequest{at: time.Now(), records: records})
 		sum := 0
 		for _, rr := range received {
 			sum += rr.records
@@ -315,5 +323,65 @@ func TestLogsExporter_SendsWithinRateLimit(t *testing.T) {
 	}
 	if sum != total {
 		t.Errorf("received %d log records, want %d", sum, total)
+	}
+}
+
+func TestLogsExporter_MergesSmallRequests(t *testing.T) {
+	const calls = 5
+	const recordsPerCall = 10
+
+	received := make(chan int, calls)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		records, err := countLogRecords(r)
+		if err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		received <- records
+		w.Header().Set("Content-Type", "application/x-protobuf")
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+
+	set := exporter.Settings{
+		ID:                component.NewID(component.MustNewType("sacloud")),
+		TelemetrySettings: componenttest.NewNopTelemetrySettings(),
+	}
+	cfg := &Config{
+		Logs: LogsEndpointConfig{Endpoint: srv.URL, Token: "token"},
+	}
+	exp, err := newLogsExporter(context.Background(), set, cfg)
+	if err != nil {
+		t.Fatalf("newLogsExporter() error = %v", err)
+	}
+	if err := exp.Start(context.Background(), componenttest.NewNopHost()); err != nil {
+		t.Fatalf("Start() error = %v", err)
+	}
+	defer func() {
+		if err := exp.Shutdown(context.Background()); err != nil {
+			t.Errorf("Shutdown() error = %v", err)
+		}
+	}()
+
+	for range calls {
+		if err := exp.ConsumeLogs(context.Background(), newTestLogs([]int{recordsPerCall})); err != nil {
+			t.Fatalf("ConsumeLogs() error = %v", err)
+		}
+	}
+
+	// All the calls fit in a batch: they are sent as a single request once
+	// the flush timeout expires.
+	select {
+	case records := <-received:
+		if records != calls*recordsPerCall {
+			t.Errorf("request has %d log records, want %d", records, calls*recordsPerCall)
+		}
+	case <-time.After(10 * defaultBatchFlushTimeout):
+		t.Fatal("no request received by the endpoint")
+	}
+	select {
+	case records := <-received:
+		t.Errorf("unexpected second request with %d log records", records)
+	case <-time.After(200 * time.Millisecond):
 	}
 }

@@ -27,8 +27,8 @@ const (
 	//   by the rate limiter of the logs exporter
 	defaultSendingQueueSize    = 10 * 1024 * 1024 // 10 MiB buffer
 	defaultSendingNumConsumers = 2
-	defaultBatchMaxSize        = 4 * 1024 * 1024  // 4 MiB per request (under 5 MB limit)
-	defaultBatchFlushTimeout   = 10 * time.Second // batch logs for efficiency
+	defaultBatchMaxSize        = 4 * 1024 * 1024 // 4 MiB per request (under 5 MB limit)
+	defaultBatchFlushTimeout   = 1 * time.Second // maximum delay added to merge small requests
 
 	// Default queue settings for metrics (RemoteWriteQueue)
 	defaultRemoteWriteQueueSize      = 10000
@@ -249,7 +249,12 @@ func (cfg *Config) sendingQueueConfig() exporterhelper.QueueBatchConfig {
 		Batch: configoptional.Some(exporterhelper.BatchConfig{
 			FlushTimeout: defaultBatchFlushTimeout,
 			Sizer:        exporterhelper.RequestSizerTypeBytes,
-			MaxSize:      defaultBatchMaxSize,
+			// A batch smaller than MinSize waits for FlushTimeout to be
+			// merged with the data that follows. With no MinSize every
+			// piece of incoming data would be sent as a request of its
+			// own, wasting the requests/second limit.
+			MinSize: defaultBatchMaxSize,
+			MaxSize: defaultBatchMaxSize,
 		}),
 	}
 }
