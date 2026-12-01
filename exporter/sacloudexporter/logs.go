@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/config/configcompression"
@@ -17,7 +18,29 @@ import (
 	"go.opentelemetry.io/collector/pdata/plog"
 	"go.opentelemetry.io/otel/metric/noop"
 	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
 )
+
+// rejectingDataMessage is how the log messages of exporterhelper start when a
+// request fails with neither a queue nor retries left to handle the failure.
+const rejectingDataMessage = "Exporting failed. Rejecting data."
+
+// dropMessageCore drops the log entries whose message starts with prefix.
+type dropMessageCore struct {
+	zapcore.Core
+	prefix string
+}
+
+func (c dropMessageCore) With(fields []zapcore.Field) zapcore.Core {
+	return dropMessageCore{Core: c.Core.With(fields), prefix: c.prefix}
+}
+
+func (c dropMessageCore) Check(entry zapcore.Entry, checked *zapcore.CheckedEntry) *zapcore.CheckedEntry {
+	if strings.HasPrefix(entry.Message, c.prefix) {
+		return checked
+	}
+	return c.Core.Check(entry, checked)
+}
 
 // logsExporter sends logs through an otlphttpexporter while keeping every
 // request and the overall send rate within the SAKURA Cloud Monitoring Suite
@@ -71,6 +94,12 @@ func newLogsExporter(ctx context.Context, set exporter.Settings, cfg *Config) (e
 	// Disable the metrics of the wrapped one so that nothing is counted twice.
 	innerSet := otlpSet
 	innerSet.MeterProvider = noop.NewMeterProvider()
+	// Without retries of its own, the wrapped exporter reports every failed
+	// request as rejected data and suggests enabling retry_on_failure, while
+	// the wrapping exporter is about to retry it.
+	innerSet.Logger = set.Logger.WithOptions(zap.WrapCore(func(core zapcore.Core) zapcore.Core {
+		return dropMessageCore{Core: core, prefix: rejectingDataMessage}
+	}))
 	inner, err := factory.CreateLogs(ctx, innerSet, otlpCfg)
 	if err != nil {
 		return nil, err

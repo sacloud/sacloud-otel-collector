@@ -20,6 +20,8 @@ import (
 	"go.opentelemetry.io/collector/pdata/plog"
 	"go.opentelemetry.io/collector/pdata/plog/plogotlp"
 	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 )
 
 // newTestLogs builds logs with the given number of records per scope, one
@@ -274,6 +276,8 @@ func TestLogsExporter_SendsWithinRateLimit(t *testing.T) {
 		ID:                component.NewID(component.MustNewType("sacloud")),
 		TelemetrySettings: componenttest.NewNopTelemetrySettings(),
 	}
+	core, observed := observer.New(zapcore.InfoLevel)
+	set.Logger = zap.New(core)
 	cfg := &Config{
 		Logs: LogsEndpointConfig{Endpoint: srv.URL, Token: "token", MaxLinesPerSecond: maxLines},
 	}
@@ -300,6 +304,15 @@ func TestLogsExporter_SendsWithinRateLimit(t *testing.T) {
 	}
 	if err := exp.Shutdown(context.Background()); err != nil {
 		t.Fatalf("Shutdown() error = %v", err)
+	}
+
+	// The throttled request is retried: it must be logged as such, not as
+	// rejected data.
+	if logs := observed.FilterMessageSnippet("Will retry the request").All(); len(logs) != 1 {
+		t.Errorf("got %d retry logs, want 1: %v", len(logs), observed.All())
+	}
+	if logs := observed.FilterMessageSnippet("Rejecting data").All(); len(logs) != 0 {
+		t.Errorf("unexpected rejected data logs: %v", logs)
 	}
 
 	mu.Lock()
