@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
+	"time"
 
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/config/configcompression"
@@ -49,15 +51,41 @@ type logsExporter struct {
 	next       consumer.Logs
 	limiter    *rateLimiter
 	maxRecords int
+	maxBytes   int
 	logger     *zap.Logger
+
+	// stopped is closed to abandon the requests waiting for the rate limiter.
+	stopped chan struct{}
+}
+
+// logsComponent is the exporter.Logs of a logsExporter.
+type logsComponent struct {
+	exporter.Logs
+	stop        func()
+	gracePeriod time.Duration
+}
+
+// Shutdown flushes the queue. Sending what is queued can take long under the
+// rate limit, so requests still waiting for the rate limiter are abandoned
+// once the grace period, or ctx, is over. A persistent queue keeps their
+// logs for the next start; an in-memory queue loses them.
+func (c *logsComponent) Shutdown(ctx context.Context) error {
+	timer := time.AfterFunc(c.gracePeriod, c.stop)
+	defer timer.Stop()
+	defer context.AfterFunc(ctx, c.stop)()
+	return c.Logs.Shutdown(ctx)
 }
 
 // newLogsExporter creates a new logs exporter using otlphttpexporter.
 //
 // The queue, batching and retries are owned by this exporter rather than by
-// the otlphttpexporter, so that batches can be split and rate limited right
-// before they are sent.
+// the otlphttpexporter, so that requests can be rate limited right before
+// they are sent.
 func newLogsExporter(ctx context.Context, set exporter.Settings, cfg *Config) (exporter.Logs, error) {
+	return newLogsExporterWithGracePeriod(ctx, set, cfg, logsShutdownGracePeriod)
+}
+
+func newLogsExporterWithGracePeriod(ctx context.Context, set exporter.Settings, cfg *Config, gracePeriod time.Duration) (exporter.Logs, error) {
 	factory := otlphttpexporter.NewFactory()
 	defaultCfg := factory.CreateDefaultConfig()
 	otlpCfg, ok := defaultCfg.(*otlphttpexporter.Config)
@@ -110,34 +138,41 @@ func newLogsExporter(ctx context.Context, set exporter.Settings, cfg *Config) (e
 		next:       inner,
 		limiter:    newRateLimiter(maxLines, cfg.Logs.maxRequestsPerSecond(), rateLimitWindow),
 		maxRecords: maxLines,
+		maxBytes:   defaultBatchMaxSize,
 		logger:     set.Logger,
+		stopped:    make(chan struct{}),
 	}
 
-	return exporterhelper.NewLogs(ctx, otlpSet, cfg, e.pushLogs,
-		// pushLogs moves log records out of the batch to split it.
+	helper, err := exporterhelper.NewLogs(ctx, otlpSet, cfg, e.pushLogs,
+		// pushLogs moves log records out of the batch when it splits it.
 		exporterhelper.WithCapabilities(consumer.Capabilities{MutatesData: true}),
-		// A batch may wait for the rate limiter far longer than a single
-		// request takes. Each request is bounded by the HTTP client timeout.
+		// A request may wait for the rate limiter longer than it takes to
+		// send it. Sending is bounded by the HTTP client timeout.
 		exporterhelper.WithTimeout(exporterhelper.TimeoutConfig{Timeout: 0}),
 		exporterhelper.WithRetry(cfg.GetRetryConfig()),
-		exporterhelper.WithQueue(configoptional.Some(cfg.sendingQueueConfig())),
+		exporterhelper.WithQueue(configoptional.Some(cfg.logsSendingQueueConfig())),
 		exporterhelper.WithStart(inner.Start),
 		exporterhelper.WithShutdown(inner.Shutdown),
 	)
+	if err != nil {
+		return nil, err
+	}
+	return &logsComponent{
+		Logs:        helper,
+		stop:        sync.OnceFunc(func() { close(e.stopped) }),
+		gracePeriod: gracePeriod,
+	}, nil
 }
 
-// pushLogs sends a batch in requests of at most maxRecords log records, each
-// of them admitted by the rate limiter. The batch is already limited in bytes
-// by the batcher, and so is every request split from it.
+// pushLogs sends a batch, each request admitted by the rate limiter.
+//
+// The batcher makes batches of at most maxRecords log records, so a batch is
+// normally a single request. It is split only when it is larger than maxBytes.
 func (e *logsExporter) pushLogs(ctx context.Context, ld plog.Logs) error {
 	var permanent error
 	for ld.LogRecordCount() > 0 {
-		chunk := ld
-		if ld.LogRecordCount() > e.maxRecords {
-			chunk = extractLogRecords(ld, e.maxRecords)
-		} else {
-			ld = plog.NewLogs()
-		}
+		var chunk plog.Logs
+		chunk, ld = e.nextRequest(ld)
 
 		err := e.send(ctx, chunk)
 		if err == nil {
@@ -161,14 +196,59 @@ func (e *logsExporter) pushLogs(ctx context.Context, ld plog.Logs) error {
 	return permanent
 }
 
+// nextRequest takes the log records of the next request out of ld: as many
+// of the first ones as fit in maxRecords and maxBytes. A single log record
+// larger than maxBytes is a request of its own. It returns the request and
+// the rest of ld, in order.
+func (e *logsExporter) nextRequest(ld plog.Logs) (request, rest plog.Logs) {
+	request, rest = ld, plog.NewLogs()
+	if request.LogRecordCount() > e.maxRecords {
+		request, rest = extractLogRecords(ld, e.maxRecords), ld
+	}
+	for n := request.LogRecordCount(); n > 1 && logsSizer.LogsSize(request) > e.maxBytes; n = request.LogRecordCount() {
+		head := extractLogRecords(request, n/2)
+		rest.ResourceLogs().MoveAndAppendTo(request.ResourceLogs())
+		request, rest = head, request
+	}
+	return request, rest
+}
+
+var logsSizer = &plog.ProtoMarshaler{}
+
 func (e *logsExporter) send(ctx context.Context, ld plog.Logs) error {
-	release, err := e.limiter.acquire(ctx, ld.LogRecordCount())
+	release, err := e.acquire(ctx, ld.LogRecordCount())
 	if err != nil {
 		return err
 	}
 	defer release()
 	return e.next.ConsumeLogs(ctx, ld)
 }
+
+// acquire waits for the rate limiter, unless the exporter is stopped.
+func (e *logsExporter) acquire(ctx context.Context, lines int) (func(), error) {
+	select {
+	case <-e.stopped:
+		return nil, errStopped
+	default:
+	}
+
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	go func() {
+		select {
+		case <-e.stopped:
+			cancel(errStopped)
+		case <-ctx.Done():
+		}
+	}()
+	release, err := e.limiter.acquire(ctx, lines)
+	if err != nil {
+		return nil, fmt.Errorf("waiting for the rate limiter: %w", context.Cause(ctx))
+	}
+	return release, nil
+}
+
+var errStopped = errors.New("exporter is shutting down")
 
 // extractLogRecords moves the first n log records of src into a new plog.Logs,
 // keeping their resource and scope.

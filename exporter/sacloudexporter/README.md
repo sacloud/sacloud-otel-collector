@@ -146,7 +146,7 @@ exporters:
 ### Logs and Traces
 - Uses OTLP/HTTP protocol with gzip compression
 - Default queue size: 10 MiB buffer
-- Default batch size: 4 MiB per request
+- Default batch size: 4 MiB per request for traces; `logs.max_lines_per_second` log records for logs, split into requests of at most 4 MiB
 - Default batch flush timeout: 1 second. Data is held for up to this time to be merged into a single request, unless the batch size is reached first
 
 These defaults are configured to operate safely within SAKURA Cloud Monitoring Suite limits (5 MB per request, 50 requests/second).
@@ -155,8 +155,10 @@ These defaults are configured to operate safely within SAKURA Cloud Monitoring S
 
 A log storage accepts up to 1000 lines/second and 50 requests/second. The exporter stays within these limits by itself:
 
-- A batch is split into requests of at most `logs.max_lines_per_second` log records
+- A request carries at most `logs.max_lines_per_second` log records
 - Requests wait until both the line rate and the request rate allow them to be sent. The request rate limit is the same share of 50 requests/second as `logs.max_lines_per_second` is of 1000 lines/second
 - How the server measures the rates is not documented, so the limiter is conservative: log records count against the limit until one second after the response to their request is received. The sustained throughput is therefore slightly below the configured rate
 
 The limits are enforced per exporter instance. Logs produced faster than the limit accumulate in the sending queue, and are dropped once the queue is full.
+
+On shutdown, queued logs keep being sent under the rate limit for 5 seconds. What is still waiting after that is kept by a persistent queue (`sending_queue.storage`) for the next start, and lost with the in-memory queue.

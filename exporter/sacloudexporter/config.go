@@ -40,6 +40,10 @@ const (
 	logLinesPerSecondLimit    = 1000
 	logRequestsPerSecondLimit = 50
 
+	// How long a shutdown lets queued logs be sent under the rate limit.
+	// Past it, requests waiting for the rate limiter are abandoned.
+	logsShutdownGracePeriod = 5 * time.Second
+
 	// Default timeout for HTTP requests
 	defaultTimeout = 30 * time.Second
 )
@@ -237,9 +241,9 @@ func (cfg *Config) TracesEndpointURL() string {
 	return fmt.Sprintf(tracesEndpointPattern, cfg.Traces.Endpoint)
 }
 
-// sendingQueueConfig returns the QueueBatchConfig for logs/traces: fixed
-// defaults that ensure safe operation within SAKURA Cloud Monitoring Suite
-// limits, plus the user-configured storage extension if any.
+// sendingQueueConfig returns the QueueBatchConfig for traces: fixed defaults
+// that ensure safe operation within SAKURA Cloud Monitoring Suite limits,
+// plus the user-configured storage extension if any.
 func (cfg *Config) sendingQueueConfig() exporterhelper.QueueBatchConfig {
 	return exporterhelper.QueueBatchConfig{
 		Sizer:        exporterhelper.RequestSizerTypeBytes,
@@ -257,6 +261,23 @@ func (cfg *Config) sendingQueueConfig() exporterhelper.QueueBatchConfig {
 			MaxSize: defaultBatchMaxSize,
 		}),
 	}
+}
+
+// logsSendingQueueConfig returns the QueueBatchConfig for logs. It differs
+// from sendingQueueConfig in the batch size: a batch holds the log records
+// that may be sent in one request under the line rate limit, so that a batch
+// is a request. Retries and the exporter metrics then apply to each request.
+// The byte size of a request is limited when it is sent.
+func (cfg *Config) logsSendingQueueConfig() exporterhelper.QueueBatchConfig {
+	qCfg := cfg.sendingQueueConfig()
+	maxLines := int64(cfg.Logs.maxLinesPerSecond())
+	qCfg.Batch = configoptional.Some(exporterhelper.BatchConfig{
+		FlushTimeout: defaultBatchFlushTimeout,
+		Sizer:        exporterhelper.RequestSizerTypeItems,
+		MinSize:      maxLines,
+		MaxSize:      maxLines,
+	})
+	return qCfg
 }
 
 // GetTimeout returns the configured timeout or the default if not set.

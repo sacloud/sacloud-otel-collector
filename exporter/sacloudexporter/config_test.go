@@ -558,3 +558,47 @@ func TestLogsEndpointConfig_RateLimits(t *testing.T) {
 		}
 	}
 }
+
+func TestConfig_LogsSendingQueueConfig(t *testing.T) {
+	storageID := component.MustNewID("file_storage")
+
+	tests := []struct {
+		name              string
+		maxLinesPerSecond int
+		wantBatchSize     int64
+	}{
+		{name: "default", maxLinesPerSecond: 0, wantBatchSize: 1000},
+		{name: "lowered limit", maxLinesPerSecond: 200, wantBatchSize: 200},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := &Config{
+				Logs:         LogsEndpointConfig{MaxLinesPerSecond: tt.maxLinesPerSecond},
+				SendingQueue: SendingQueueConfig{Storage: &storageID},
+			}
+			got := cfg.logsSendingQueueConfig()
+
+			// The queue itself is the same as for traces.
+			want := cfg.sendingQueueConfig()
+			if got.StorageID != want.StorageID || got.Sizer != want.Sizer || got.QueueSize != want.QueueSize || got.NumConsumers != want.NumConsumers {
+				t.Errorf("logsSendingQueueConfig() queue = %+v, want the same as sendingQueueConfig() %+v", got, want)
+			}
+
+			// A batch is what the line rate limit allows in a request.
+			batch := got.Batch.Get()
+			if batch == nil {
+				t.Fatal("logsSendingQueueConfig().Batch is not set")
+			}
+			if batch.Sizer != exporterhelper.RequestSizerTypeItems {
+				t.Errorf("logsSendingQueueConfig().Batch.Sizer = %v, want items", batch.Sizer)
+			}
+			if batch.MinSize != tt.wantBatchSize || batch.MaxSize != tt.wantBatchSize {
+				t.Errorf("logsSendingQueueConfig().Batch size = [%d, %d], want [%d, %d]", batch.MinSize, batch.MaxSize, tt.wantBatchSize, tt.wantBatchSize)
+			}
+			if batch.FlushTimeout != defaultBatchFlushTimeout {
+				t.Errorf("logsSendingQueueConfig().Batch.FlushTimeout = %v, want %v", batch.FlushTimeout, defaultBatchFlushTimeout)
+			}
+		})
+	}
+}

@@ -116,7 +116,9 @@ func newTestLogsExporter(next consumer.Logs, maxRecords int) *logsExporter {
 		next:       next,
 		limiter:    newRateLimiter(maxRecords, 100, time.Millisecond),
 		maxRecords: maxRecords,
+		maxBytes:   defaultBatchMaxSize,
 		logger:     zap.NewNop(),
+		stopped:    make(chan struct{}),
 	}
 }
 
@@ -202,6 +204,99 @@ func TestPushLogs_RateLimiterCanceled(t *testing.T) {
 		t.Fatalf("pushLogs() error = %v, want a consumererror.Logs", err)
 	}
 	assertSequence(t, logBodies(t, logsErr.Data()), 10, 15)
+}
+
+func TestPushLogs_SplitsByMaxBytes(t *testing.T) {
+	next := &fakeLogsConsumer{t: t}
+	e := newTestLogsExporter(next, 1000)
+
+	ld := newTestLogs([]int{20, 20}, []int{24})
+	// About a third of the batch fits in a request.
+	e.maxBytes = logsSizer.LogsSize(ld) / 3
+
+	if err := e.pushLogs(context.Background(), ld); err != nil {
+		t.Fatalf("pushLogs() error = %v", err)
+	}
+
+	if len(next.calls) < 3 {
+		t.Fatalf("sent %d requests, want at least 3", len(next.calls))
+	}
+	// All the log records are sent once, in order.
+	var all []int64
+	for _, call := range next.calls {
+		all = append(all, call...)
+	}
+	assertSequence(t, all, 0, 64)
+}
+
+func TestNextRequest_FitsInMaxBytes(t *testing.T) {
+	e := newTestLogsExporter(&fakeLogsConsumer{t: t}, 1000)
+	ld := newTestLogs([]int{20, 20}, []int{24})
+	e.maxBytes = logsSizer.LogsSize(ld) / 3
+
+	for requests := 0; ld.LogRecordCount() > 0; requests++ {
+		if requests > 64 {
+			t.Fatal("nextRequest makes no progress")
+		}
+		var request plog.Logs
+		request, ld = e.nextRequest(ld)
+		if request.LogRecordCount() == 0 {
+			t.Fatal("empty request")
+		}
+		if size := logsSizer.LogsSize(request); size > e.maxBytes {
+			t.Errorf("request of %d bytes, want at most %d", size, e.maxBytes)
+		}
+	}
+}
+
+func TestNextRequest_OversizedLogRecord(t *testing.T) {
+	e := newTestLogsExporter(&fakeLogsConsumer{t: t}, 1000)
+	ld := newTestLogs([]int{3})
+	// No log record fits: each one is sent alone rather than held forever.
+	e.maxBytes = 1
+
+	for i := range 3 {
+		var request plog.Logs
+		request, ld = e.nextRequest(ld)
+		assertSequence(t, logBodies(t, request), i, i+1)
+	}
+	if got := ld.LogRecordCount(); got != 0 {
+		t.Errorf("%d log records left, want 0", got)
+	}
+}
+
+func TestPushLogs_StoppedWhileWaitingForRateLimiter(t *testing.T) {
+	next := &fakeLogsConsumer{t: t}
+	e := newTestLogsExporter(next, 10)
+	e.limiter = newRateLimiter(10, 100, time.Hour)
+
+	go func() {
+		time.Sleep(50 * time.Millisecond)
+		close(e.stopped)
+	}()
+	start := time.Now()
+	err := e.pushLogs(context.Background(), newTestLogs([]int{15}))
+	if !errors.Is(err, errStopped) {
+		t.Fatalf("pushLogs() error = %v, want %v", err, errStopped)
+	}
+	if elapsed := time.Since(start); elapsed > 5*time.Second {
+		t.Errorf("pushLogs() returned after %v", elapsed)
+	}
+	// The unsent log records are handed back: a persistent queue keeps them.
+	var logsErr consumererror.Logs
+	if !errors.As(err, &logsErr) {
+		t.Fatalf("pushLogs() error = %v, want a consumererror.Logs", err)
+	}
+	assertSequence(t, logBodies(t, logsErr.Data()), 10, 15)
+
+	// Once stopped, nothing more is sent, even if the rate limit allows it.
+	e.limiter = newRateLimiter(10, 100, time.Millisecond)
+	if err := e.pushLogs(context.Background(), newTestLogs([]int{1})); !errors.Is(err, errStopped) {
+		t.Errorf("pushLogs() error = %v, want %v", err, errStopped)
+	}
+	if len(next.calls) != 1 {
+		t.Errorf("sent %d requests, want 1", len(next.calls))
+	}
 }
 
 // countLogRecords returns the number of log records in a gzipped OTLP/HTTP
@@ -396,5 +491,58 @@ func TestLogsExporter_MergesSmallRequests(t *testing.T) {
 	case records := <-received:
 		t.Errorf("unexpected second request with %d log records", records)
 	case <-time.After(200 * time.Millisecond):
+	}
+}
+
+func TestLogsExporter_ShutdownAbandonsRateLimitedLogs(t *testing.T) {
+	const gracePeriod = 300 * time.Millisecond
+
+	var mu sync.Mutex
+	received := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		records, err := countLogRecords(r)
+		if err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		mu.Lock()
+		received += records
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/x-protobuf")
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+
+	set := exporter.Settings{
+		ID:                component.NewID(component.MustNewType("sacloud")),
+		TelemetrySettings: componenttest.NewNopTelemetrySettings(),
+	}
+	// At 1 line/second the 100 log records below would take 100 seconds.
+	cfg := &Config{
+		Logs: LogsEndpointConfig{Endpoint: srv.URL, Token: "token", MaxLinesPerSecond: 1},
+	}
+	exp, err := newLogsExporterWithGracePeriod(context.Background(), set, cfg, gracePeriod)
+	if err != nil {
+		t.Fatalf("newLogsExporter() error = %v", err)
+	}
+	if err := exp.Start(context.Background(), componenttest.NewNopHost()); err != nil {
+		t.Fatalf("Start() error = %v", err)
+	}
+	if err := exp.ConsumeLogs(context.Background(), newTestLogs([]int{100})); err != nil {
+		t.Fatalf("ConsumeLogs() error = %v", err)
+	}
+
+	start := time.Now()
+	if err := exp.Shutdown(context.Background()); err != nil {
+		t.Fatalf("Shutdown() error = %v", err)
+	}
+	if elapsed := time.Since(start); elapsed > 10*time.Second {
+		t.Errorf("Shutdown() took %v with a grace period of %v", elapsed, gracePeriod)
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	if received == 0 || received >= 100 {
+		t.Errorf("received %d log records, want some but not all of them", received)
 	}
 }
