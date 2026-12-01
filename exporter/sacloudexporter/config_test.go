@@ -34,7 +34,7 @@ func TestConfig_Validate(t *testing.T) {
 		{
 			name: "logs endpoint without token",
 			cfg: Config{
-				Logs: EndpointConfig{
+				Logs: LogsEndpointConfig{
 					Endpoint: "123456789012",
 				},
 			},
@@ -62,7 +62,7 @@ func TestConfig_Validate(t *testing.T) {
 		{
 			name: "valid logs config",
 			cfg: Config{
-				Logs: EndpointConfig{
+				Logs: LogsEndpointConfig{
 					Endpoint: "123456789012",
 					Token:    "test-token",
 				},
@@ -86,7 +86,7 @@ func TestConfig_Validate(t *testing.T) {
 					Endpoint: "123456789012",
 					Token:    "met-token",
 				},
-				Logs: EndpointConfig{
+				Logs: LogsEndpointConfig{
 					Endpoint: "123456789012",
 					Token:    "log-token",
 				},
@@ -120,7 +120,7 @@ func TestConfig_Validate(t *testing.T) {
 		{
 			name: "valid config with sending_queue storage",
 			cfg: Config{
-				Logs: EndpointConfig{
+				Logs: LogsEndpointConfig{
 					Endpoint: "123456789012",
 					Token:    "test-token",
 				},
@@ -133,7 +133,7 @@ func TestConfig_Validate(t *testing.T) {
 		{
 			name: "invalid endpoint - bare hostname",
 			cfg: Config{
-				Logs: EndpointConfig{
+				Logs: LogsEndpointConfig{
 					Endpoint: "example.com",
 					Token:    "test-token",
 				},
@@ -147,6 +147,27 @@ func TestConfig_Validate(t *testing.T) {
 					Endpoint: "abc123",
 					Token:    "test-token",
 				},
+			},
+			wantErr: true,
+		},
+		{
+			name: "logs max_lines_per_second within the limit",
+			cfg: Config{
+				Logs: LogsEndpointConfig{Endpoint: "123456789012", Token: "token", MaxLinesPerSecond: 1000},
+			},
+			wantErr: false,
+		},
+		{
+			name: "logs max_lines_per_second over the limit",
+			cfg: Config{
+				Logs: LogsEndpointConfig{Endpoint: "123456789012", Token: "token", MaxLinesPerSecond: 1001},
+			},
+			wantErr: true,
+		},
+		{
+			name: "logs max_lines_per_second negative",
+			cfg: Config{
+				Logs: LogsEndpointConfig{Endpoint: "123456789012", Token: "token", MaxLinesPerSecond: -1},
 			},
 			wantErr: true,
 		},
@@ -275,7 +296,7 @@ func TestLogsEndpointURL(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			cfg := &Config{
-				Logs: EndpointConfig{
+				Logs: LogsEndpointConfig{
 					Endpoint: tt.endpoint,
 				},
 			}
@@ -508,5 +529,29 @@ func TestConfig_SendingQueueConfig(t *testing.T) {
 				t.Errorf("sendingQueueConfig().Batch.FlushTimeout = %v, want %v", batch.FlushTimeout, defaultBatchFlushTimeout)
 			}
 		})
+	}
+}
+
+func TestLogsEndpointConfig_RateLimits(t *testing.T) {
+	tests := []struct {
+		maxLinesPerSecond int
+		wantLines         int
+		wantRequests      int
+	}{
+		{maxLinesPerSecond: 0, wantLines: 1000, wantRequests: 50},
+		{maxLinesPerSecond: 1000, wantLines: 1000, wantRequests: 50},
+		{maxLinesPerSecond: 500, wantLines: 500, wantRequests: 25},
+		{maxLinesPerSecond: 250, wantLines: 250, wantRequests: 12},
+		{maxLinesPerSecond: 1, wantLines: 1, wantRequests: 1},
+	}
+
+	for _, tt := range tests {
+		cfg := LogsEndpointConfig{MaxLinesPerSecond: tt.maxLinesPerSecond}
+		if got := cfg.maxLinesPerSecond(); got != tt.wantLines {
+			t.Errorf("max_lines_per_second=%d: maxLinesPerSecond() = %d, want %d", tt.maxLinesPerSecond, got, tt.wantLines)
+		}
+		if got := cfg.maxRequestsPerSecond(); got != tt.wantRequests {
+			t.Errorf("max_lines_per_second=%d: maxRequestsPerSecond() = %d, want %d", tt.maxLinesPerSecond, got, tt.wantRequests)
+		}
 	}
 }

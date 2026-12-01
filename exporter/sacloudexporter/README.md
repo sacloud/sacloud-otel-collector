@@ -49,6 +49,7 @@ If only an identifier is provided, it will be expanded to the full URL (with `ht
 | `retry_on_failure.initial_interval` | `5s` | Initial retry interval |
 | `retry_on_failure.max_interval` | `30s` | Maximum retry interval |
 | `retry_on_failure.max_elapsed_time` | `5m` | Maximum elapsed time for retries |
+| `logs.max_lines_per_second` | `1000` | Maximum number of log records sent per second (1 to 1000). See [Rate limiting of logs](#rate-limiting-of-logs) |
 | `sending_queue.storage` | (none) | ID of a storage extension (e.g. `file_storage`) to persist the sending queue for logs and traces. If unset, an in-memory queue is used. Not supported for metrics (the underlying prometheusremotewrite exporter has no storage support). |
 
 Other sending queue settings (queue size, batch size, number of consumers) are intentionally not configurable: they are fixed to values that operate safely within SAKURA Cloud Monitoring Suite limits.
@@ -121,6 +122,19 @@ service:
   extensions: [file_storage]
 ```
 
+### Sharing a log storage between collectors
+
+The rate limits of a log storage apply to the storage as a whole. When several collectors (or several `sacloud` exporters) send to the same log storage, give each of them a share of the 1000 lines/second limit:
+
+```yaml
+exporters:
+  sacloud:
+    logs:
+      endpoint: "123456789012"
+      token: "${SACLOUD_LOGS_TOKEN}"
+      max_lines_per_second: 500 # two collectors send to this log storage
+```
+
 ## Internal Behavior
 
 ### Metrics
@@ -136,3 +150,13 @@ service:
 - Default batch flush timeout: 10 seconds
 
 These defaults are configured to operate safely within SAKURA Cloud Monitoring Suite limits (5 MB per request, 50 requests/second).
+
+### Rate limiting of logs
+
+A log storage accepts up to 1000 lines/second and 50 requests/second. The exporter stays within these limits by itself:
+
+- A batch is split into requests of at most `logs.max_lines_per_second` log records
+- Requests wait until both the line rate and the request rate allow them to be sent. The request rate limit is the same share of 50 requests/second as `logs.max_lines_per_second` is of 1000 lines/second
+- How the server measures the rates is not documented, so the limiter is conservative: log records count against the limit until one second after the response to their request is received. The sustained throughput is therefore slightly below the configured rate
+
+The limits are enforced per exporter instance. Logs produced faster than the limit accumulate in the sending queue, and are dropped once the queue is full.

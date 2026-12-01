@@ -23,7 +23,8 @@ const (
 	// Default queue settings for logs/traces (QueueBatchConfig)
 	// These defaults ensure safe operation within SAKURA Cloud Monitoring Suite limits:
 	// - 5 MB per request limit (using 4 MiB to be safe)
-	// - 50 requests/second, 1000 lines/second rate limits
+	// - 50 requests/second, 1000 lines/second rate limits for logs, enforced
+	//   by the rate limiter of the logs exporter
 	defaultSendingQueueSize    = 10 * 1024 * 1024 // 10 MiB buffer
 	defaultSendingNumConsumers = 2
 	defaultBatchMaxSize        = 4 * 1024 * 1024  // 4 MiB per request (under 5 MB limit)
@@ -33,6 +34,11 @@ const (
 	defaultRemoteWriteQueueSize      = 10000
 	defaultRemoteWriteNumConsumers   = 2
 	defaultRemoteWriteBatchSizeBytes = 4 * 1024 * 1024 // 4 MiB per request (under 5 MB limit)
+
+	// Rate limits of a SAKURA Cloud Monitoring Suite log storage. They apply
+	// to the storage as a whole, whatever the number of senders.
+	logLinesPerSecondLimit    = 1000
+	logRequestsPerSecondLimit = 50
 
 	// Default timeout for HTTP requests
 	defaultTimeout = 30 * time.Second
@@ -50,7 +56,7 @@ type Config struct {
 	Metrics MetricsEndpointConfig `mapstructure:"metrics"`
 
 	// Logs configuration for SAKURA Cloud Monitoring Suite logs storage.
-	Logs EndpointConfig `mapstructure:"logs"`
+	Logs LogsEndpointConfig `mapstructure:"logs"`
 
 	// Traces configuration for SAKURA Cloud Monitoring Suite traces storage.
 	Traces EndpointConfig `mapstructure:"traces"`
@@ -82,11 +88,43 @@ type MetricsEndpointConfig struct {
 	Token configopaque.String `mapstructure:"token"`
 }
 
-// EndpointConfig defines configuration for logs/traces signals.
-type EndpointConfig struct {
+// LogsEndpointConfig defines configuration for logs signal.
+type LogsEndpointConfig struct {
 	// Endpoint can be either:
 	// - An endpoint identifier from SAKURA Cloud control panel (e.g., "123456789012")
 	// - A full URL (e.g., "https://123456789012.logs.monitoring.global.api.sacloud.jp")
+	// If only an identifier is provided, it will be expanded to full URL automatically.
+	Endpoint string `mapstructure:"endpoint"`
+
+	// Token is the Bearer token for authentication.
+	Token configopaque.String `mapstructure:"token"`
+
+	// MaxLinesPerSecond is the maximum number of log records this exporter
+	// sends per second. The default, and the maximum, is 1000: the limit of
+	// a log storage. The limit applies to the storage as a whole, so lower
+	// it when several exporters or collectors send to the same log storage.
+	MaxLinesPerSecond int `mapstructure:"max_lines_per_second"`
+}
+
+// maxLinesPerSecond returns the configured line rate limit or the default if not set.
+func (cfg *LogsEndpointConfig) maxLinesPerSecond() int {
+	if cfg.MaxLinesPerSecond == 0 {
+		return logLinesPerSecondLimit
+	}
+	return cfg.MaxLinesPerSecond
+}
+
+// maxRequestsPerSecond returns the request rate limit: the same share of the
+// storage limit as the line rate limit.
+func (cfg *LogsEndpointConfig) maxRequestsPerSecond() int {
+	return max(1, logRequestsPerSecondLimit*cfg.maxLinesPerSecond()/logLinesPerSecondLimit)
+}
+
+// EndpointConfig defines configuration for traces signal.
+type EndpointConfig struct {
+	// Endpoint can be either:
+	// - An endpoint identifier from SAKURA Cloud control panel (e.g., "123456789012")
+	// - A full URL (e.g., "https://123456789012.traces.monitoring.global.api.sacloud.jp")
 	// If only an identifier is provided, it will be expanded to full URL automatically.
 	Endpoint string `mapstructure:"endpoint"`
 
@@ -138,6 +176,10 @@ func (cfg *Config) Validate() error {
 	// Validate logs config if endpoint is set
 	if cfg.Logs.Endpoint != "" && cfg.Logs.Token == "" {
 		errs = append(errs, errors.New("logs.token is required when logs.endpoint is set"))
+	}
+
+	if cfg.Logs.MaxLinesPerSecond < 0 || cfg.Logs.MaxLinesPerSecond > logLinesPerSecondLimit {
+		errs = append(errs, fmt.Errorf("logs.max_lines_per_second must be between 1 and %d", logLinesPerSecondLimit))
 	}
 
 	// Validate traces config if endpoint is set
