@@ -1,5 +1,10 @@
 # Changelog
 
+## [v0.8.4](https://github.com/sacloud/sacloud-otel-collector/compare/v0.8.3...v0.8.4) - 2026-12-02
+
+### 🐛 Bug Fixes
+- Fix num_consumers warning of the metrics exporter by @fujiwara in https://github.com/sacloud/sacloud-otel-collector/pull/175
+
 ## [v0.8.3](https://github.com/sacloud/sacloud-otel-collector/compare/v0.8.2...v0.8.3) - 2026-12-01
 
 ### 🚀 Enhancements
