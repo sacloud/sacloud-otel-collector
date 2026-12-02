@@ -117,6 +117,27 @@ func TestNewMetricsExporter_NoDeprecatedResourceToTelemetry(t *testing.T) {
 	}
 }
 
+func TestNewMetricsExporter_NoNumConsumersWarning(t *testing.T) {
+	core, observed := observer.New(zapcore.InfoLevel)
+	set := exporter.Settings{
+		ID:                component.NewID(component.MustNewType("sacloud")),
+		TelemetrySettings: componenttest.NewNopTelemetrySettings(),
+	}
+	set.Logger = zap.New(core)
+
+	cfg := &Config{
+		Metrics: MetricsEndpointConfig{Endpoint: "123456789012", Token: "token"},
+	}
+	if _, err := newMetricsExporter(context.Background(), set, cfg); err != nil {
+		t.Fatalf("newMetricsExporter() error = %v", err)
+	}
+
+	// Users can not act on this warning: the setting is not exposed.
+	if logs := observed.FilterMessageSnippet("num_consumers").All(); len(logs) != 0 {
+		t.Fatalf("expected no num_consumers warning, got %v", logs)
+	}
+}
+
 func TestMetricsExporterConfig(t *testing.T) {
 	cfg := &Config{
 		Metrics: MetricsEndpointConfig{Endpoint: "123456789012", Token: "token"},
@@ -139,6 +160,9 @@ func TestMetricsExporterConfig(t *testing.T) {
 	}
 	if prwCfg.TimeoutSettings.Timeout != 0 {
 		t.Errorf("TimeoutSettings.Timeout = %v, want 0", prwCfg.TimeoutSettings.Timeout)
+	}
+	if p := prwCfg.MaxBatchRequestParallelism; p == nil || *p != defaultRemoteWriteRequestParallelism {
+		t.Errorf("MaxBatchRequestParallelism = %v, want %d", p, defaultRemoteWriteRequestParallelism)
 	}
 }
 

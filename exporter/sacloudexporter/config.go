@@ -31,9 +31,9 @@ const (
 	defaultBatchFlushTimeout   = 1 * time.Second // maximum delay added to merge small requests
 
 	// Default queue settings for metrics (RemoteWriteQueue)
-	defaultRemoteWriteQueueSize      = 10000
-	defaultRemoteWriteNumConsumers   = 2
-	defaultRemoteWriteBatchSizeBytes = 4 * 1024 * 1024 // 4 MiB per request (under 5 MB limit)
+	defaultRemoteWriteQueueSize          = 10000
+	defaultRemoteWriteRequestParallelism = 2
+	defaultRemoteWriteBatchSizeBytes     = 4 * 1024 * 1024 // 4 MiB per request (under 5 MB limit)
 
 	// Rate limits of a SAKURA Cloud Monitoring Suite log storage. They apply
 	// to the storage as a whole, whatever the number of senders.
