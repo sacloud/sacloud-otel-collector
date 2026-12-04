@@ -8,7 +8,6 @@ import (
 	"sync"
 	"time"
 
-	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/config/configcompression"
 	"go.opentelemetry.io/collector/config/configopaque"
 	"go.opentelemetry.io/collector/config/configoptional"
@@ -109,14 +108,7 @@ func newLogsExporterWithGracePeriod(ctx context.Context, set exporter.Settings, 
 	otlpCfg.QueueConfig = configoptional.None[exporterhelper.QueueBatchConfig]()
 	otlpCfg.RetryConfig.Enabled = false
 
-	// Create new settings with the correct component type.
-	// The rewritten ID is part of the persistent queue's storage key;
-	// changing it would orphan data already queued in a storage extension.
-	otlpSet := exporter.Settings{
-		ID:                component.NewIDWithName(factory.Type(), set.ID.Name()),
-		TelemetrySettings: set.TelemetrySettings,
-		BuildInfo:         set.BuildInfo,
-	}
+	otlpSet := wrappedSettings(set, factory.Type())
 
 	// The wrapping exporter reports the exporter metrics under the same ID.
 	// Disable the metrics of the wrapped one so that nothing is counted twice.
