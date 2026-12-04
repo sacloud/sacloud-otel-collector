@@ -1,5 +1,24 @@
 # Changelog
 
+## [v0.8.4](https://github.com/sacloud/sacloud-otel-collector/compare/v0.8.3...v0.8.4) - 2026-12-02
+
+### 🐛 Bug Fixes
+- Fix num_consumers warning of the metrics exporter by @fujiwara in https://github.com/sacloud/sacloud-otel-collector/pull/175
+
+## [v0.8.3](https://github.com/sacloud/sacloud-otel-collector/compare/v0.8.2...v0.8.3) - 2026-12-01
+
+### 🚀 Enhancements
+- Rate limit logs sent by the sacloud exporter by @fujiwara in https://github.com/sacloud/sacloud-otel-collector/pull/173
+### 📝 Documentation
+- Require an upgrade guide for every minor version bump by @fujiwara in https://github.com/sacloud/sacloud-otel-collector/pull/166
+### 🔧 Maintenance
+- Build release binaries in per-target matrix jobs by @fujiwara in https://github.com/sacloud/sacloud-otel-collector/pull/169
+- Update sakumock to v0.16.0 in the e2e test by @fujiwara in https://github.com/sacloud/sacloud-otel-collector/pull/174
+- build(deps): bump goreleaser/goreleaser-action from 7.2.3 to 7.3.0 by @dependabot[bot] in https://github.com/sacloud/sacloud-otel-collector/pull/163
+- build(deps): bump docker/login-action from 4.6.0 to 4.8.0 by @dependabot[bot] in https://github.com/sacloud/sacloud-otel-collector/pull/170
+- build(deps): bump Songmu/tagpr from 1.21.0 to 1.22.0 by @dependabot[bot] in https://github.com/sacloud/sacloud-otel-collector/pull/171
+- build(deps): bump actions/setup-go from 7.0.0 to 7.1.0 by @dependabot[bot] in https://github.com/sacloud/sacloud-otel-collector/pull/172
+
 ## [v0.8.2](https://github.com/sacloud/sacloud-otel-collector/compare/v0.8.1...v0.8.2) - 2026-10-06
 
 ### 🐛 Bug Fixes

@@ -18,6 +18,7 @@ exporters:
     logs:
       endpoint: "123456789012"
       token: "test-token"
+      max_lines_per_second: 500
     traces:
       endpoint: "123456789012"
       token: "test-token"
