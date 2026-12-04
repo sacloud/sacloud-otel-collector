@@ -36,7 +36,7 @@ exporters:
     type: sacloud
     description: SAKURA Cloud Monitoring Suite exporter
     doc: "#sakuracloud-monitoring-suite"
-  - gomod: github.com/mackerelio/opentelemetry-collector-mackerel/exporter/mackerelotlpexporter v0.15.1
+  - gomod: github.com/mackerelio/opentelemetry-collector-mackerel/exporter/mackerelotlpexporter v0.17.0
     type: mackerelotlp
     description: Mackerel OTLP exporter
 
@@ -133,11 +133,3 @@ extensions:
   - gomod: github.com/open-telemetry/opentelemetry-collector-contrib/extension/storage/filestorage v0.166.0
     type: file_storage
     description: File storage extension
-
-replaces:
-  # mackerelotlpexporter requires go.opentelemetry.io/collector v0.155.0, which
-  # still contains packages that were split into their own modules later
-  # (e.g. internal/statusutil), causing ambiguous imports. Pin the root module
-  # to the bundled Collector version. Remove this once no component requires
-  # an older root module.
-  - go.opentelemetry.io/collector => go.opentelemetry.io/collector v0.166.0

@@ -157,7 +157,7 @@ For more details, see [builder-config.yaml](builder-config.yaml). Documentation 
 | kafka | Kafka exporter | [Documentation](https://github.com/open-telemetry/opentelemetry-collector-contrib/tree/exporter/kafkaexporter/v0.166.0/exporter/kafkaexporter) |
 | load_balancing | Load balancing exporter | [Documentation](https://github.com/open-telemetry/opentelemetry-collector-contrib/tree/exporter/loadbalancingexporter/v0.166.0/exporter/loadbalancingexporter) |
 | sacloud | SAKURA Cloud Monitoring Suite exporter | [Documentation](#sakuracloud-monitoring-suite) |
-| mackerelotlp | Mackerel OTLP exporter | [Documentation](https://github.com/mackerelio/opentelemetry-collector-mackerel/tree/exporter/mackerelotlpexporter/v0.15.1/exporter/mackerelotlpexporter) |
+| mackerelotlp | Mackerel OTLP exporter | [Documentation](https://github.com/mackerelio/opentelemetry-collector-mackerel/tree/exporter/mackerelotlpexporter/v0.17.0/exporter/mackerelotlpexporter) |
 
 ### Connectors
 

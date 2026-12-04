@@ -5,7 +5,7 @@ module go.opentelemetry.io/collector/cmd/builder
 go 1.26.9
 
 require (
-	github.com/mackerelio/opentelemetry-collector-mackerel/exporter/mackerelotlpexporter v0.15.1
+	github.com/mackerelio/opentelemetry-collector-mackerel/exporter/mackerelotlpexporter v0.17.0
 	github.com/open-telemetry/opentelemetry-collector-contrib/connector/countconnector v0.166.0
 	github.com/open-telemetry/opentelemetry-collector-contrib/connector/routingconnector v0.166.0
 	github.com/open-telemetry/opentelemetry-collector-contrib/connector/spanmetricsconnector v0.166.0
@@ -521,5 +521,3 @@ require (
 replace github.com/sacloud/sacloud-otel-collector/receiver/selfmetricsreceiver v0.0.0 => ../../receiver/selfmetricsreceiver
 
 replace github.com/sacloud/sacloud-otel-collector/exporter/sacloudexporter v0.0.0 => ../../exporter/sacloudexporter
-
-replace go.opentelemetry.io/collector => go.opentelemetry.io/collector v0.166.0
