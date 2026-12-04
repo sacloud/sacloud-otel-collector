@@ -22,7 +22,7 @@ Whether you are affected depends on which components your configuration uses. Re
 The most important classes of change are:
 
 1. **Config-invalidating removals** — the flat keepalive fields of HTTP clients and servers, deprecated in v0.8.x, were removed. The `elasticsearch` exporter, the `kafka` receiver and the `transform` processor also removed deprecated options. Experimental OTTL converters now require a feature gate, and OTTL rejects non-list literals for list arguments. Configs that still use them will be rejected by `validate`.
-2. **Silent behavior changes** — metric label names starting with `_` are no longer prefixed with `key_` (this also applies to the `sacloud` exporter), the `jaeger` receiver emits `http.response.status_code` instead of `http.status_code`, and the `elasticsearch` exporter retries on more errors by default.
+2. **Silent behavior changes** — the internal metrics of the `sacloud` exporter are labeled `exporter="sacloud/<name>"` instead of the id of the exporters it wraps, metric label names starting with `_` are no longer prefixed with `key_` (this also applies to the `sacloud` exporter), the `mackerelotlp` exporter sends logs to a new default endpoint, the `jaeger` receiver emits `http.response.status_code` instead of `http.status_code`, and the `elasticsearch` exporter retries on more errors by default.
 3. **New startup warning** — a pipeline that combines the `batch` processor with an exporter that batches by itself (including the `sacloud` exporter for logs and traces) now logs a double batching warning.
 4. **Removed feature gates** — several stable feature gates were removed. Passing a removed gate id to `--feature-gates` makes the Collector fail at startup.
 
@@ -184,14 +184,37 @@ See also the removed `receiver.prometheusreceiver.IgnoreScopeInfoMetric` feature
 
 ### sacloudexporter
 
-No configuration change is needed. The changes that affect it are described above: the metric label name change, the retry delay of metrics, and the double batching warning.
+#### 1. `exporter` label of the internal metrics
+
+- The internal metrics of the exporter (`otelcol_exporter_*`, including `otelcol_exporter_prometheusremotewrite_*`) are now reported with the id written in the collector config ([#177](https://github.com/sacloud/sacloud-otel-collector/pull/177))
+- **Impact**: This is a **silent behavior change**. The `sacloud` exporter sends data with the `otlp_http` and `prometheus_remote_write` exporters, and its metrics used to carry their ids. For an exporter configured as `sacloud/logs`:
+
+  | Signal | v0.8.x | v0.9.x |
+  |--------|--------|--------|
+  | Logs, traces | `exporter="otlp_http/logs"` | `exporter="sacloud/logs"` |
+  | Metrics | `exporter="prometheus_remote_write/logs"` | `exporter="sacloud/logs"` |
+
+  Queries, dashboards and alerts that match the old values stop matching, and new time series are created under the new value.
+- **Action Required (conditional)**: If you monitor the Collector's own metrics, update the `exporter` label matchers.
+- Data queued in a storage extension (`sending_queue::storage`) by v0.8.x is still read by v0.9.x.
+
+#### 2. Changes inherited from the wrapped exporters
+
+No configuration change is needed. The changes are described above: the metric label name change, the retry delay of metrics, and the double batching warning.
+
+### mackerelotlpexporter
+
+`mackerelotlpexporter` is a third-party component (`github.com/mackerelio/opentelemetry-collector-mackerel`) with its own versioning. It is updated from v0.15.1 to v0.17.0.
+
+**v0.16.0 Changes:**
+- The default endpoint of logs changed from `https://otlp-vaxila.mackerelio.com` to `https://otlp.mackerelio.com:4318` ([#197](https://github.com/mackerelio/opentelemetry-collector-mackerel/pull/197))
+- **Impact**: This is a **silent behavior change** for logs pipelines. Logs are sent to another host and port (4318 instead of 443).
+- **Action Required (conditional)**: If outbound traffic is restricted, allow `otlp.mackerelio.com:4318`.
 
 ### Components with No Breaking Changes
 
 The following bundled components had no component-specific breaking changes in the v0.162.0–v0.166.0 range:
 `otlpreceiver`, `otlpexporter`, `otlphttpexporter`, `debugexporter`, `batchprocessor`, `memorylimiterprocessor`, `awss3exporter`, `fileexporter`, `loadbalancingexporter`, `healthcheckextension`, `filestorage`, `attributesprocessor`, `groupbyattrsprocessor`, `resourceprocessor`, `deltatocumulativeprocessor`, `tailsamplingprocessor`, `hostmetricsreceiver`, `filelogreceiver`, `fluentforwardreceiver`, `syslogreceiver`, `journaldreceiver`, `windowseventlogreceiver`, `spanmetricsconnector`, `countconnector`.
-
-> Note: `mackerelotlpexporter` is a third-party component (`github.com/mackerelio/opentelemetry-collector-mackerel`) with its own versioning. Its version is unchanged from v0.8.x (v0.15.1).
 
 ## Configuration Validation
 
@@ -201,7 +224,7 @@ After updating configurations, validate them using:
 ./sacloud-otel-collector validate --config your-config.yaml
 ```
 
-The removed flat keepalive fields, the `elasticsearch` and `kafka` option removals and the OTTL changes are the ones most likely to make an existing `config.yaml` fail validation outright. The metric label name change and the `jaeger` receiver attribute change are the ones most likely to silently change behavior while still validating.
+The removed flat keepalive fields, the `elasticsearch` and `kafka` option removals and the OTTL changes are the ones most likely to make an existing `config.yaml` fail validation outright. The `exporter` label change of the `sacloud` exporter metrics, the metric label name change and the `jaeger` receiver attribute change are the ones most likely to silently change behavior while still validating.
 
 ## References
 
