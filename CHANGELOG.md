@@ -1,5 +1,13 @@
 # Changelog
 
+## [v0.9.0](https://github.com/sacloud/sacloud-otel-collector/compare/v0.8.4...v0.9.0) - 2026-12-07
+
+### ⚠️ Breaking Changes
+- Report exporter metrics with the sacloud exporter ID by @fujiwara in https://github.com/sacloud/sacloud-otel-collector/pull/177
+- Upgrade OpenTelemetry Collector to v0.166.0 by @fujiwara in https://github.com/sacloud/sacloud-otel-collector/pull/168
+### 🚀 Enhancements
+- Add endpoint_domain option to the sacloud exporter by @fujiwara in https://github.com/sacloud/sacloud-otel-collector/pull/178
+
 ## [v0.8.4](https://github.com/sacloud/sacloud-otel-collector/compare/v0.8.3...v0.8.4) - 2026-12-02
 
 ### 🐛 Bug Fixes
