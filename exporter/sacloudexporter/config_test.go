@@ -602,3 +602,57 @@ func TestConfig_LogsSendingQueueConfig(t *testing.T) {
 		})
 	}
 }
+
+func TestConfig_EndpointDomain(t *testing.T) {
+	cfg := &Config{
+		EndpointDomain: "monitoring.example.com",
+		Metrics:        MetricsEndpointConfig{Endpoint: "123456789012"},
+		Logs:           LogsEndpointConfig{Endpoint: "123456789012"},
+		Traces:         EndpointConfig{Endpoint: "https://traces.example.org"},
+	}
+	if got, want := cfg.MetricsEndpointURL(), "https://123456789012.metrics.monitoring.example.com/prometheus/api/v1/write"; got != want {
+		t.Errorf("MetricsEndpointURL() = %v, want %v", got, want)
+	}
+	if got, want := cfg.LogsEndpointURL(), "https://123456789012.logs.monitoring.example.com"; got != want {
+		t.Errorf("LogsEndpointURL() = %v, want %v", got, want)
+	}
+	// A full URL is used as it is.
+	if got, want := cfg.TracesEndpointURL(), "https://traces.example.org"; got != want {
+		t.Errorf("TracesEndpointURL() = %v, want %v", got, want)
+	}
+
+	cfg.Traces.Endpoint = "123456789012"
+	if got, want := cfg.TracesEndpointURL(), "https://123456789012.traces.monitoring.example.com"; got != want {
+		t.Errorf("TracesEndpointURL() = %v, want %v", got, want)
+	}
+}
+
+func TestConfig_ValidateEndpointDomain(t *testing.T) {
+	tests := []struct {
+		domain  string
+		wantErr bool
+	}{
+		{"", false},
+		{"monitoring.global.api.sacloud.jp", false},
+		{"monitoring.example.com:8443", false},
+		{"localhost", false},
+		{"https://monitoring.example.com", true},
+		{"monitoring.example.com/", true},
+		{"monitoring.example.com/path", true},
+		{".example.com", true},
+		{"example..com", true},
+		{"example.com:", true},
+		{"exa mple.com", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.domain, func(t *testing.T) {
+			cfg := &Config{
+				EndpointDomain: tt.domain,
+				Logs:           LogsEndpointConfig{Endpoint: "123456789012", Token: "token"},
+			}
+			if err := cfg.Validate(); (err != nil) != tt.wantErr {
+				t.Errorf("Validate() error = %v, wantErr %v", err, tt.wantErr)
+			}
+		})
+	}
+}

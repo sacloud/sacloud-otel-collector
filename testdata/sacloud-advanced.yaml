@@ -6,6 +6,7 @@ receivers:
 
 exporters:
   sacloud:
+    endpoint_domain: monitoring.example.com
     timeout: 60s
     retry_on_failure:
       enabled: true
