@@ -5,7 +5,6 @@ import (
 	"fmt"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/prometheusremotewriteexporter"
-	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/config/configcompression"
 	"go.opentelemetry.io/collector/config/configopaque"
 	"go.opentelemetry.io/collector/config/configoptional"
@@ -36,14 +35,7 @@ func newMetricsExporter(ctx context.Context, set exporter.Settings, cfg *Config)
 		}
 	}
 
-	// Create new settings with the correct component type
-	prwSet := exporter.Settings{
-		ID:                component.NewIDWithName(factory.Type(), set.ID.Name()),
-		TelemetrySettings: set.TelemetrySettings,
-		BuildInfo:         set.BuildInfo,
-	}
-
-	return factory.CreateMetrics(ctx, prwSet, prwCfg)
+	return factory.CreateMetrics(ctx, wrappedSettings(set, factory.Type()), prwCfg)
 }
 
 // metricsExporterConfig builds the prometheusremotewriteexporter config.
@@ -117,14 +109,5 @@ func newTracesExporter(ctx context.Context, set exporter.Settings, cfg *Config) 
 	// Apply sending queue configuration
 	otlpCfg.QueueConfig = configoptional.Some(cfg.sendingQueueConfig())
 
-	// Create new settings with the correct component type.
-	// The rewritten ID is part of the persistent queue's storage key;
-	// changing it would orphan data already queued in a storage extension.
-	otlpSet := exporter.Settings{
-		ID:                component.NewIDWithName(factory.Type(), set.ID.Name()),
-		TelemetrySettings: set.TelemetrySettings,
-		BuildInfo:         set.BuildInfo,
-	}
-
-	return factory.CreateTraces(ctx, otlpSet, otlpCfg)
+	return factory.CreateTraces(ctx, wrappedSettings(set, factory.Type()), otlpCfg)
 }

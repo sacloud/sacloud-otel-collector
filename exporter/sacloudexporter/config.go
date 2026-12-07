@@ -16,10 +16,14 @@ import (
 )
 
 const (
-	// Default endpoint URL patterns for SAKURA Cloud Monitoring Suite
-	metricsEndpointPattern = "https://%s.metrics.monitoring.global.api.sacloud.jp/prometheus/api/v1/write"
-	logsEndpointPattern    = "https://%s.logs.monitoring.global.api.sacloud.jp"
-	tracesEndpointPattern  = "https://%s.traces.monitoring.global.api.sacloud.jp"
+	// Default domain of the SAKURA Cloud Monitoring Suite endpoints
+	defaultEndpointDomain = "monitoring.global.api.sacloud.jp"
+
+	// Endpoint URL patterns for SAKURA Cloud Monitoring Suite: the endpoint
+	// identifier, then the endpoint domain.
+	metricsEndpointPattern = "https://%s.metrics.%s/prometheus/api/v1/write"
+	logsEndpointPattern    = "https://%s.logs.%s"
+	tracesEndpointPattern  = "https://%s.traces.%s"
 
 	// Default queue settings for logs/traces (QueueBatchConfig)
 	// These defaults ensure safe operation within SAKURA Cloud Monitoring Suite limits:
@@ -60,6 +64,12 @@ type Config struct {
 
 	// BackOffConfig for retry on failure. Default is enabled with exponential backoff.
 	configretry.BackOffConfig `mapstructure:"retry_on_failure"`
+
+	// EndpointDomain is the domain an endpoint identifier is expanded with:
+	// https://<identifier>.<signal>.<endpoint_domain>. It may include a port.
+	// Default is monitoring.global.api.sacloud.jp. Endpoints given as a full
+	// URL are not affected.
+	EndpointDomain string `mapstructure:"endpoint_domain"`
 
 	// Metrics configuration for SAKURA Cloud Monitoring Suite metrics storage.
 	Metrics MetricsEndpointConfig `mapstructure:"metrics"`
@@ -143,6 +153,9 @@ type EndpointConfig struct {
 
 var numericIDPattern = regexp.MustCompile(`^[0-9]+$`)
 
+// endpointDomainPattern matches a host name with an optional port.
+var endpointDomainPattern = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*(:[0-9]{1,5})?$`)
+
 // validateEndpoint checks that the endpoint is either a numeric ID or a full URL starting with "http://" or "https://".
 func validateEndpoint(endpoint, field string) error {
 	if endpoint == "" {
@@ -164,6 +177,10 @@ func (cfg *Config) Validate() error {
 	// At least one endpoint must be configured
 	if cfg.Metrics.Endpoint == "" && cfg.Logs.Endpoint == "" && cfg.Traces.Endpoint == "" {
 		errs = append(errs, errors.New("at least one of metrics, logs, or traces endpoint must be configured"))
+	}
+
+	if cfg.EndpointDomain != "" && !endpointDomainPattern.MatchString(cfg.EndpointDomain) {
+		errs = append(errs, errors.New(`endpoint_domain must be a host name with an optional port, without a scheme or a path (e.g. "monitoring.global.api.sacloud.jp")`))
 	}
 
 	// Validate endpoint formats
@@ -207,6 +224,14 @@ func isFullURL(endpoint string) bool {
 	return strings.HasPrefix(endpoint, "http://") || strings.HasPrefix(endpoint, "https://")
 }
 
+// endpointDomain returns the domain an endpoint identifier is expanded with.
+func (cfg *Config) endpointDomain() string {
+	if cfg.EndpointDomain == "" {
+		return defaultEndpointDomain
+	}
+	return cfg.EndpointDomain
+}
+
 // MetricsEndpointURL returns the full URL for metrics endpoint.
 func (cfg *Config) MetricsEndpointURL() string {
 	if cfg.Metrics.Endpoint == "" {
@@ -217,7 +242,7 @@ func (cfg *Config) MetricsEndpointURL() string {
 		return cfg.Metrics.Endpoint
 	}
 	// ID provided, expand to full URL
-	return fmt.Sprintf(metricsEndpointPattern, cfg.Metrics.Endpoint)
+	return fmt.Sprintf(metricsEndpointPattern, cfg.Metrics.Endpoint, cfg.endpointDomain())
 }
 
 // LogsEndpointURL returns the full URL for logs endpoint.
@@ -230,7 +255,7 @@ func (cfg *Config) LogsEndpointURL() string {
 		return cfg.Logs.Endpoint
 	}
 	// ID provided, expand to full URL
-	return fmt.Sprintf(logsEndpointPattern, cfg.Logs.Endpoint)
+	return fmt.Sprintf(logsEndpointPattern, cfg.Logs.Endpoint, cfg.endpointDomain())
 }
 
 // TracesEndpointURL returns the full URL for traces endpoint.
@@ -243,7 +268,7 @@ func (cfg *Config) TracesEndpointURL() string {
 		return cfg.Traces.Endpoint
 	}
 	// ID provided, expand to full URL
-	return fmt.Sprintf(tracesEndpointPattern, cfg.Traces.Endpoint)
+	return fmt.Sprintf(tracesEndpointPattern, cfg.Traces.Endpoint, cfg.endpointDomain())
 }
 
 // sendingQueueConfig returns the QueueBatchConfig for traces: fixed defaults

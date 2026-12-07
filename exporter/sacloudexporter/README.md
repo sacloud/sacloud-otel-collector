@@ -38,12 +38,13 @@ The `endpoint` field accepts either:
 - An endpoint identifier from SAKURA Cloud control panel (e.g., `"123456789012"`)
 - A full URL starting with `http://` or `https://` (e.g., `"https://123456789012.metrics.monitoring.global.api.sacloud.jp/prometheus/api/v1/write"`)
 
-If only an identifier is provided, it will be expanded to the full URL (with `https://`) automatically.
+If only an identifier is provided, it will be expanded to the full URL (with `https://`) automatically, as `https://<identifier>.<signal>.<endpoint_domain>`.
 
 ### Optional Settings
 
 | Field | Default | Description |
 |-------|---------|-------------|
+| `endpoint_domain` | `monitoring.global.api.sacloud.jp` | Domain the endpoint identifiers are expanded with, optionally with a port. Endpoints given as a full URL are not affected |
 | `timeout` | `30s` | Timeout for each HTTP request. The total time including retries is bounded by `retry_on_failure.max_elapsed_time` |
 | `retry_on_failure.enabled` | `true` | Enable retry on failure |
 | `retry_on_failure.initial_interval` | `5s` | Initial retry interval |
@@ -150,6 +151,10 @@ exporters:
 - Default batch flush timeout: 1 second. Data is held for up to this time to be merged into a single request, unless the batch size is reached first
 
 These defaults are configured to operate safely within SAKURA Cloud Monitoring Suite limits (5 MB per request, 50 requests/second).
+
+### Internal telemetry
+
+The metrics of the exporter (`otelcol_exporter_*`) are reported with the ID written in the collector config, e.g. `exporter="sacloud/logs"`, although the data is sent by the wrapped `otlp_http` and `prometheus_remote_write` exporters.
 
 ### Rate limiting of logs
 
