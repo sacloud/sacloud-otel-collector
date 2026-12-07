@@ -9,11 +9,13 @@ This document outlines the breaking changes and upgrade considerations when migr
 
 ## Why This Upgrade
 
-This upgrade is driven by a security fix. The OpenTelemetry Go SDK pinned by Collector v0.161.0 has an open security advisory that cannot be patched without moving the Collector forward:
+This upgrade is driven by security fixes. Collector v0.161.0 and the OpenTelemetry Go SDK it pins have open security advisories that cannot be patched without moving the Collector forward:
 
-- `go.opentelemetry.io/otel/sdk`, `go.opentelemetry.io/otel/sdk/log` and `go.opentelemetry.io/otel/trace` — `AttributeValueLengthLimit` is bypassed by attribute values composed of U+FFFD runes ([GHSA-q7gw-24fr-5p69](https://github.com/advisories/GHSA-q7gw-24fr-5p69))
+- `go.opentelemetry.io/collector/config/confighttp` and `go.opentelemetry.io/collector/config/configgrpc` — zstd-compressed requests are decoded without limiting the decoder's history window, so tiny requests can exhaust the memory of the Collector, on gRPC even before authentication ([GHSA-vf52-ppm4-c35w](https://github.com/advisories/GHSA-vf52-ppm4-c35w), high). It affects configurations with a component that serves HTTP or gRPC requests, such as the `otlp` receiver. Fixed in v0.165.0 (v1.71.0)
+- `go.opentelemetry.io/collector/exporter/exporterhelper` — colliding partition keys can batch the telemetry of different tenants together ([GHSA-cx3c-rmcx-ff35](https://github.com/advisories/GHSA-cx3c-rmcx-ff35), medium). It affects only exporters with two or more `sending_queue::batch::partition::metadata_keys`, fed by a receiver with `include_metadata: true`; the `sacloud` exporter does not expose this setting. Fixed in v0.164.0
+- `go.opentelemetry.io/otel/sdk`, `go.opentelemetry.io/otel/sdk/log` and `go.opentelemetry.io/otel/trace` — `AttributeValueLengthLimit` is bypassed by attribute values composed of U+FFFD runes ([GHSA-q7gw-24fr-5p69](https://github.com/advisories/GHSA-q7gw-24fr-5p69), medium). Fixed in v1.47.0, which ships with Collector v0.163.0 and later
 
-v0.166.0 ships these modules at v1.47.0, which resolves it.
+v0.166.0 resolves all of them.
 
 ## Impact Summary
 
