@@ -152,6 +152,10 @@ exporters:
 
 These defaults are configured to operate safely within SAKURA Cloud Monitoring Suite limits (5 MB per request, 50 requests/second).
 
+### Internal telemetry
+
+The metrics of the exporter (`otelcol_exporter_*`) are reported with the ID written in the collector config, e.g. `exporter="sacloud/logs"`, although the data is sent by the wrapped `otlp_http` and `prometheus_remote_write` exporters.
+
 ### Rate limiting of logs
 
 A log storage accepts up to 1000 lines/second and 50 requests/second. The exporter stays within these limits by itself:
